@@ -20,14 +20,30 @@ runs:
   steps:
     - name: Install syft
       shell: bash
+      env:
+        SYFT_VERSION: "1.57.0"
       run: |
-        curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | sh -s -- -b /usr/local/bin v1.57.0
+        set -euo pipefail
+        case "${RUNNER_ARCH}" in
+          X64) arch=amd64; sha=9c077a7d43029b3b13e98a8db720661e700c4d58db6352153a06395ae4a2a704 ;;
+          ARM64) arch=arm64; sha=410cbfa0ae0f63246bc0057843760b1de2833cd23919e025e368fd7681308cdb ;;
+          *) echo "Unsupported runner architecture: ${RUNNER_ARCH}" >&2; exit 1 ;;
+        esac
+        tarball="syft_${SYFT_VERSION}_linux_${arch}.tar.gz"
+        tmpdir="$(mktemp -d)"
+        curl -sSfL -o "${tmpdir}/${tarball}" "https://github.com/anchore/syft/releases/download/v${SYFT_VERSION}/${tarball}"
+        echo "${sha}  ${tmpdir}/${tarball}" | sha256sum -c -
+        sudo tar -xzf "${tmpdir}/${tarball}" -C /usr/local/bin syft
+        rm -rf "${tmpdir}"
 
     - name: Create SBOM
       shell: bash
+      env:
+        IMAGE_NAME: ${{ inputs.image_name }}
+        OUTPUT_FORMAT: ${{ inputs.output_format }}
       run: |
         set -ex
-        syft ghcr.io/${{ inputs.image_name }} --from registry -o ${{ inputs.output_format }} > SBOM
+        syft "ghcr.io/${IMAGE_NAME}" --from registry -o "${OUTPUT_FORMAT}" > SBOM
 
     - name: Archive SBOM
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
